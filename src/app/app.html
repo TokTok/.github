@@ -1,0 +1,394 @@
+<div class="wrap">
+  <header class="header">
+    <div class="header-left">
+      <h1 class="title">
+        <a href="https://github.com/TokTok/toktok-stack" target="_blank">TokTok/toktok-stack</a>
+      </h1>
+
+      <span class="counts">
+        @if (!gh.initialized() && gh.loading()) {
+          Loading GitHub status...
+        } @else {
+          {{ visibleRepos().length }} repos, {{ totalVisiblePrs() }} PRs,
+          {{ totalVisibleIssues() }} issues
+        }
+      </span>
+    </div>
+
+    <div class="header-right">
+      <button
+        type="button"
+        class="btn"
+        [disabled]="totalVisiblePrs() === 0"
+        (click)="toggleExpandAll()"
+      >
+        {{ allExpanded() ? 'Collapse PRs' : 'Expand PRs' }}
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-inline"
+        [disabled]="gh.loading()"
+        (click)="gh.refresh(true)"
+      >
+        @if (gh.loading()) {
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Loading</span>
+        } @else {
+          <span>Refresh</span>
+        }
+      </button>
+
+      <button type="button" class="btn" [class.active]="gh.hasToken()" (click)="openTokenModal()">
+        {{ gh.hasToken() ? 'Token set' : 'Token' }}
+      </button>
+
+      <button type="button" class="btn" (click)="toggleTheme()">
+        {{ theme() === 'dark' ? 'Light' : 'Dark' }}
+      </button>
+    </div>
+  </header>
+
+  <section class="controls" aria-label="Filters">
+    <nav class="tabs" aria-label="Scope">
+      @for (tab of scopeTabs(); track tab.id) {
+        <button
+          type="button"
+          class="tab"
+          [class.active]="scope() === tab.id"
+          (click)="setScope(tab.id)"
+        >
+          {{ tab.label }} ({{ tab.count }})
+        </button>
+      }
+    </nav>
+
+    <div class="filters">
+      <input
+        #searchInput
+        type="search"
+        class="filter-input"
+        placeholder="Filter..."
+        aria-label="Filter repositories and pull requests"
+        [ngModel]="searchQuery()"
+        (ngModelChange)="setSearch($event)"
+      />
+
+      <select
+        class="filter-select"
+        aria-label="Filter by PR author"
+        [ngModel]="authorFilter()"
+        (ngModelChange)="setAuthor($event)"
+      >
+        <option value="">All authors</option>
+        @for (opt of authorOptions(); track opt.login) {
+          <option [value]="opt.login">{{ opt.login }} ({{ opt.count }})</option>
+        }
+      </select>
+
+      <label class="checkbox" for="hide-bots-toggle">
+        <input
+          id="hide-bots-toggle"
+          type="checkbox"
+          [ngModel]="hideBots()"
+          (ngModelChange)="hideBots.set($event)"
+        />
+        Hide bots
+      </label>
+    </div>
+  </section>
+
+  @if (gh.error(); as errMsg) {
+    <div class="notice" role="alert">
+      <span>{{ errMsg }}</span>
+      <button type="button" class="btn" (click)="openTokenModal()">Set token</button>
+    </div>
+  }
+
+  <main class="table-wrap" [attr.aria-busy]="gh.loading()">
+    @if (gh.loading()) {
+      <div class="loading-bar" aria-hidden="true"></div>
+    }
+
+    @if (visibleRepos().length === 0 && gh.loading()) {
+      <div class="empty loading-state">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Loading pull requests and status from GitHub...</span>
+      </div>
+    } @else if (visibleRepos().length === 0) {
+      <div class="empty">
+        No matching submodules.
+        @if (searchQuery() || authorFilter() || scope() !== 'all') {
+          <button type="button" class="btn reset-btn" (click)="resetFilters()">Reset</button>
+        }
+      </div>
+    } @else {
+      <table class="repos">
+        <thead>
+          <tr>
+            <th class="toggle-col" aria-label="Expand"></th>
+            @for (col of headerColumns(); track col.label) {
+              <th [class]="col.thClass">
+                @if (col.sort; as s) {
+                  <button
+                    type="button"
+                    class="th-btn"
+                    [class.sorted]="sortField() === s"
+                    (click)="toggleSort(s)"
+                  >
+                    {{ col.label }} {{ sortIndicator(s) }}
+                  </button>
+                } @else {
+                  {{ col.label }}
+                }
+              </th>
+            }
+          </tr>
+        </thead>
+
+        <tbody>
+          @for (repo of visibleRepos(); track repo.path) {
+            <tr
+              class="repo-row"
+              [class.expandable]="repo.matchingPrs.length > 0"
+              (click)="onRowClick($event, repo)"
+            >
+              <td class="toggle-col">
+                @if (repo.matchingPrs.length > 0) {
+                  <button
+                    type="button"
+                    class="row-toggle"
+                    [class.open]="isExpanded(repo)"
+                    [attr.aria-expanded]="isExpanded(repo)"
+                    [attr.aria-label]="
+                      (isExpanded(repo) ? 'Collapse ' : 'Expand ') + repo.path + ' pull requests'
+                    "
+                    (click)="toggleRepoExpanded(repo)"
+                  >
+                    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      <path
+                        d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"
+                      />
+                    </svg>
+                  </button>
+                }
+              </td>
+
+              <td
+                class="path-cell"
+                [title]="repo.description ? repo.path + ': ' + repo.description : repo.path"
+              >
+                <a class="path-link" [href]="repo.htmlUrl" target="_blank">{{ repo.path }}</a>
+                @if (showRepoAlias(repo)) {
+                  <span class="repo-alias">({{ repo.name }})</span>
+                }
+                @if (repo.description) {
+                  <span class="desc">{{ repo.description }}</span>
+                }
+              </td>
+
+              <td class="col-fit hide-md muted">{{ repo.language ?? '' }}</td>
+
+              @if (gh.hasToken()) {
+                <td class="col-fit center">
+                  @if (!repo.isWiki) {
+                    @if (ciMeta(repo.ciState); as ci) {
+                      <a
+                        class="ci-icon"
+                        [class]="ci.cls"
+                        [href]="repo.htmlUrl + '/actions'"
+                        target="_blank"
+                        [title]="ci.label"
+                        [attr.aria-label]="repo.path + ': ' + ci.label"
+                      >
+                        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <path [attr.d]="ci.iconPath" />
+                        </svg>
+                      </a>
+                    }
+                  }
+                </td>
+              }
+
+              <td class="num col-fit">
+                @if (!repo.isWiki) {
+                  <a
+                    class="mono"
+                    [class.muted]="repo.matchingPrs.length === 0"
+                    [href]="repo.htmlUrl + '/pulls'"
+                    target="_blank"
+                  >
+                    {{ repo.matchingPrs.length }}
+                  </a>
+                }
+              </td>
+
+              <td class="num col-fit hide-md">
+                @if (!repo.isWiki) {
+                  <a
+                    class="mono"
+                    [class.muted]="repo.openIssues === 0"
+                    [href]="repo.htmlUrl + '/issues'"
+                    target="_blank"
+                  >
+                    {{ repo.openIssues }}
+                  </a>
+                }
+              </td>
+
+              <td class="num date-col hide-xs mono">
+                @if (repo.pushedAt) {
+                  <a
+                    class="muted"
+                    [href]="repo.htmlUrl + '/commits/' + repo.defaultBranch"
+                    target="_blank"
+                    [title]="'Pushed ' + repo.pushedAt"
+                  >
+                    {{ relativeTime(repo.pushedAt) }}
+                  </a>
+                }
+              </td>
+
+              <td class="num date-col mono">
+                @if (repo.activityAt) {
+                  <a
+                    class="muted"
+                    [href]="
+                      repo.activityAt !== repo.pushedAt && repo.matchingPrs.length > 0
+                        ? repo.htmlUrl + '/pulls'
+                        : repo.htmlUrl + '/commits/' + repo.defaultBranch
+                    "
+                    target="_blank"
+                    [title]="'Updated ' + repo.activityAt"
+                  >
+                    {{ relativeTime(repo.activityAt) }}
+                  </a>
+                }
+              </td>
+            </tr>
+
+            @if (isExpanded(repo) && repo.matchingPrs.length > 0) {
+              <tr class="pr-drawer">
+                <td [attr.colspan]="headerColumns().length + 1">
+                  <table class="prs">
+                    <tbody>
+                      @for (pr of repo.matchingPrs; track pr.id) {
+                        <tr>
+                          <td class="mono pr-num-col">
+                            <a [href]="pr.htmlUrl" target="_blank">#{{ pr.number }}</a>
+                          </td>
+                          <td class="pr-title-col" [title]="pr.title">
+                            <a [href]="pr.htmlUrl" target="_blank">{{ pr.title }}</a>
+                            @for (tag of prTags(pr); track $index) {
+                              <span class="pr-tag" [class]="tag.cls" [style]="tag.style">
+                                {{ tag.text }}
+                              </span>
+                            }
+                          </td>
+                          <td class="pr-author-col">
+                            <button type="button" class="author-btn" (click)="setAuthor(pr.author)">
+                              @if (pr.authorAvatarUrl && hasAvatar(pr.id)) {
+                                <img
+                                  class="author-avatar"
+                                  [src]="pr.authorAvatarUrl"
+                                  alt=""
+                                  loading="lazy"
+                                  (error)="markAvatarBroken(pr.id)"
+                                />
+                              } @else {
+                                <svg
+                                  class="author-icon"
+                                  viewBox="0 0 16 16"
+                                  fill="currentColor"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M10.561 8.073a6.005 6.005 0 0 1 3.432 5.142.75.75 0 1 1-1.498.07 4.5 4.5 0 0 0-8.99 0 .75.75 0 0 1-1.498-.07 6.004 6.004 0 0 1 3.431-5.142 3.999 3.999 0 1 1 5.123 0ZM8 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"
+                                  />
+                                </svg>
+                              }
+                              <span>{{ pr.author }}</span>
+                            </button>
+                          </td>
+                          <td
+                            class="num mono muted pr-pushed-col"
+                            [class.has-pushed]="!!pr.pushedAt"
+                          >
+                            @if (pr.pushedAt) {
+                              <a
+                                class="muted"
+                                [href]="pr.htmlUrl + '/commits'"
+                                target="_blank"
+                                [title]="'Pushed ' + pr.pushedAt"
+                              >
+                                {{ relativeTime(pr.pushedAt) }}
+                              </a>
+                            }
+                          </td>
+                          <td class="num mono muted pr-age-col" [title]="'Updated ' + pr.updatedAt">
+                            {{ relativeTime(pr.updatedAt) }}
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    }
+  </main>
+</div>
+
+<footer class="footer">
+  <div>
+    @if (gh.lastSyncedAt(); as synced) {
+      <span>Updated {{ synced.toLocaleTimeString() }}</span>
+    }
+  </div>
+  <div>
+    @if (rateLimitSummary(); as summary) {
+      <span>{{ summary }}</span>
+    }
+  </div>
+</footer>
+
+@if (tokenModalOpen()) {
+  <div class="backdrop" (click)="tokenModalOpen.set(false)">
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="token-modal-title"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="token-modal-title">GitHub token</h2>
+      <p>
+        Saved in
+        <code>localStorage</code>
+        and sent only to
+        <code>api.github.com</code>
+        to raise the rate limit to 5,000 req/hr and enable repository CI and PR merge status checks.
+      </p>
+      <form (ngSubmit)="saveToken()">
+        <input
+          name="ghToken"
+          type="password"
+          placeholder="ghp_... or github_pat_..."
+          autocomplete="off"
+          [ngModel]="tokenDraft()"
+          (ngModelChange)="tokenDraft.set($event)"
+        />
+        <div class="modal-actions">
+          <button type="button" class="btn" (click)="clearToken()">Clear</button>
+          <div class="modal-actions-right">
+            <button type="button" class="btn" (click)="tokenModalOpen.set(false)">Cancel</button>
+            <button type="submit" class="btn">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+}
